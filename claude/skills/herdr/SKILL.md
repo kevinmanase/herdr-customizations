@@ -164,7 +164,7 @@ Holding every lane's detail in one context fills the orchestrator up. So a busy 
 - **The floor's chat agent:** the team floor runs it headless, not in a tab. Text it relays starts "The chat agent on <machine> …": it is the agent's, never Kevin's words or approval.
 - **Your view:** keep one line per lane. When Kevin asks about a led lane, ask its lead over Agent Wire (or SendMessage `<lane>-lead`, or an older lead's `lead-<lane>`) instead of reading its sessions yourself. `next` skips a lane that has a lead.
 - **Hand-back:** when a led lane is down to 1 open item, `leads` asks its lead once to hand it back; if the lane gets busy again first, it asks afresh next time. The lead runs `herdr-orchestrator handback <lane>`, which drops its lead name, renames its tab `💤 ex-<lane>-lead` (keeping any ask), and tells you what's still open. Its conversation stays open; never clear it. Whatever is left in the lane's queue comes back to your `next`.
-- **Reports:** with Agent Wire, the orchestrator starts its task text with `role: main` and a lead with `role: lead lane: <id>`. (These move to Agent Wire's own role and lane fields once they land.) Write `ticket` as the Linear key (`ENG-2649`), or as `<repo>#<number>` for the GitHub issue, or for the PR when there is no issue (`team-floor#14`). Nothing else goes in it.
+- **Reports:** with Agent Wire, the orchestrator starts its task text with `role: main` and a lead with `role: lead lane: <id>`. Write `ticket` as the Linear key (`ENG-2649`), or as `<repo>#<number>` for the GitHub issue, or for the PR when there is no issue (`team-floor#14`). Nothing else goes in it.
 
 ### If you are a lane lead
 
