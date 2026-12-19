@@ -86,7 +86,9 @@ visible and the column is shown.
   and `continuity status --json`. It reuses Continuity's answer for up to ten
   seconds while `~/.continuity/project-runs/runs.sqlite` is unchanged, caching
   it in `~/.cache/continuity-panel/`. It writes nothing else.
-- The mod runs `ssh` and the helper, and reads its own `config.json`.
+- The mod runs `/bin/sh` once when it starts, to see whether Continuity is
+  installed on this computer. Then it runs `ssh` or the helper, and reads its
+  own `config.json`.
 - Coordinator's mods are described in
   [its recipe](https://github.com/petekp/coordinator/blob/main/herdr/RECIPE.md).
   Its top row checks GitHub once a day for a newer layout.

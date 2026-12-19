@@ -17,7 +17,9 @@ const QUIET_LOCAL_MS = 30000; // how long a terminal here that says nothing abou
 const STALE_MS = 20000;
 // Whether this computer has Continuity. Only then does the panel run its helper here: on a Mac without
 // developer tools, starting python3 would ask to install them.
-const HAS_CONTINUITY = 'command -v continuity >/dev/null 2>&1 || [ -x "$HOME/.npm-global/bin/continuity" ] || [ -x "$HOME/.local/bin/continuity" ]';
+const HAS_CONTINUITY =
+  'command -v continuity >/dev/null 2>&1 && exit 0; for f in "$HOME/.npm-global/bin/continuity" "$HOME/.local/bin/continuity" ' +
+  '"$HOME/.volta/bin/continuity" "$HOME"/.nvm/versions/node/*/bin/continuity; do [ -x "$f" ] && exit 0; done; exit 1';
 const SECTIONS = [
   ["flight", "In flight"],
   ["blocked", "Blocked"],
