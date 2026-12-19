@@ -93,6 +93,17 @@ run `herdr-groups root orchestrator`, then
 `herdr-groups assign <worker> orchestrator` for each running worker (names:
 `herdr agent list`). `herdr-groups preview` shows the tree.
 
+## Add the Continuity panel to the Herdr app
+
+The [Continuity panel](../herdr-app/README.md) is a column for the Herdr desktop
+app. Put its helper on the machine where Continuity runs, then run the
+installer on the computer with the app:
+
+```sh
+install -m 755 herdr-app/continuity-panel ~/.local/bin/continuity-panel
+sh herdr-app/install.sh you@server
+```
+
 ## Check the install
 
 After a setup or an update, run this from the checkout. No output means

@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Print what the Herdr app's Continuity panel shows, as one JSON object on one line.
+
+Without --cwd it follows terminal Herdr: the focused pane of a session ("default" unless
+--session names another), in the folder its foreground program runs in. With --cwd it reads
+that folder instead. It finds the Git checkout there and its version, then asks the installed
+`continuity` CLI for the project's run.
+
+It always prints JSON and exits 0, apart from bad arguments. `state` says what it found:
+ok, no-focus, not-git, no-continuity, no-project, no-run or error, with `message` for people.
+`continuity status` answers are reused for up to 10 seconds while the run store is unchanged,
+so a panel can ask every few seconds.
+
+Runs on Python 3.9 or newer, so the python3 that ships with macOS can run it too.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+KIND = "continuity_panel"
+FORMAT = 1
+STATUS_TTL = 10
+LOG_LINES = 12
+SESSION = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# Continuity counts commands per agent session. The panel's polls are nobody's.
+SESSION_IDS = ("CONTINUITY_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
+
+
+def program_path():
+    """PATH plus the places a non-interactive ssh command misses: ssh runs commands without the login profile."""
+    home = os.path.expanduser("~")
+    extra = [
+        os.path.join(home, ".local/bin"),
+        os.path.join(home, ".npm-global/bin"),
+        os.path.join(home, ".volta/bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        *sorted(glob.glob(os.path.join(home, ".nvm/versions/node/*/bin")), reverse=True)[:1],
+    ]
+    parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) + extra if p]
+    return os.pathsep.join(dict.fromkeys(parts))
+
+
+def run(args, cwd=None, env=None, timeout=10):
+    try:
+        done = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout, done.stderr
+    except FileNotFoundError:
+        return 127, "", f"{args[0]}: not found"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{os.path.basename(args[0])} took longer than {timeout} seconds"
+    except OSError as error:
+        return 126, "", str(error)
+
+
+def last_line(text):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def focus(session, env):
+    """Where terminal Herdr's focused pane is: its tab, its workspace and its folder."""
+    herdr = shutil.which("herdr", path=env["PATH"])
+    if not herdr:
+        return None, "Terminal Herdr isn't installed here."
+    code, out, err = run([herdr, "--session", session, "api", "snapshot"], env=env, timeout=5)
+    if code != 0:
+        return None, f"Terminal Herdr's {session} session didn't answer. {last_line(err or out)}".strip()
+    try:
+        snapshot = json.loads(out)["result"]["snapshot"]
+    except (ValueError, KeyError, TypeError):
+        return None, "Terminal Herdr answered something this panel doesn't read."
+    pane_id = snapshot.get("focused_pane_id")
+    pane = next((p for p in snapshot.get("panes") or [] if p.get("pane_id") == pane_id), None)
+    if not pane:
+        return None, "No pane has focus in terminal Herdr."
+    tab = next((t for t in snapshot.get("tabs") or [] if t.get("tab_id") == pane.get("tab_id")), {})
+    space = next((w for w in snapshot.get("workspaces") or [] if w.get("workspace_id") == pane.get("workspace_id")), {})
+    return {
+        "session": session,
+        "workspace": space.get("label"),
+        "tab": tab.get("label"),
+        "agent": pane.get("agent"),
+        "cwd": pane.get("foreground_cwd") or pane.get("cwd"),
+        "herdr": snapshot.get("version"),
+    }, None
+
+
+def checkout(cwd, env):
+    """The Git checkout holding cwd: its top folder, the repository's name, branch and commit."""
+    if not cwd or not os.path.isdir(cwd):
+        return None, "That folder isn't on this machine."
+    code, out, _ = run(
+        ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+        env=env,
+        timeout=5,
+    )
+    lines = out.splitlines()
+    if code != 0 or len(lines) < 2:
+        return None, "Not a Git checkout."
+    root, common = lines[0], lines[1]
+    repo = os.path.dirname(common) if os.path.basename(common) == ".git" else common
+    code, out, _ = run(["git", "-C", root, "rev-parse", "--verify", "-q", "HEAD"], env=env, timeout=5)
+    head = out.strip() if code == 0 else None
+    code, out, _ = run(["git", "-C", root, "symbolic-ref", "-q", "--short", "HEAD"], env=env, timeout=5)
+    return {
+        "root": root,
+        "name": re.sub(r"\.git$", "", os.path.basename(repo)) or os.path.basename(root),
+        "worktree": os.path.basename(root) if os.path.normpath(common) != os.path.join(root, ".git") else None,
+        "branch": out.strip() if code == 0 else None,
+        "head": head,
+        **version(root, env),
+    }, None
+
+
+def toml_version(path, sections):
+    """The version in the first of `sections` that has one, read without a TOML parser."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    section = None
+    found = {}
+    for line in text.splitlines():
+        header = re.match(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$", line)
+        if header:
+            section = header.group(1).strip()
+            continue
+        value = re.match(r"""^\s*version\s*=\s*["']([^"']+)["']""", line)
+        if value and section in sections:
+            found.setdefault(section, value.group(1))
+    return next((found[s] for s in sections if s in found), None)
+
+
+def workspace_packages(root, manifest):
+    patterns = (manifest or {}).get("workspaces")
+    if isinstance(patterns, dict):
+        patterns = patterns.get("packages")
+    if not isinstance(patterns, list):
+        patterns = ["packages/*"]
+    found = []
+    for pattern in patterns:
+        if not isinstance(pattern, str) or pattern.startswith(("!", "/")) or ".." in pattern:
+            continue
+        for folder in sorted(glob.glob(os.path.join(root, pattern))):
+            data = read_json(os.path.join(folder, "package.json"))
+            if isinstance(data, dict) and isinstance(data.get("version"), str) and not data.get("private"):
+                found.append((os.path.relpath(os.path.join(folder, "package.json"), root), data))
+    return found
+
+
+def version(root, env):
+    """The checkout's own version and the file it comes from: a published package.json, the one published
+    workspace package, pyproject.toml, Cargo.toml, a private package.json, or else the latest Git tag."""
+    manifest = read_json(os.path.join(root, "package.json"))
+    manifest = manifest if isinstance(manifest, dict) else None
+    if manifest and isinstance(manifest.get("version"), str) and not manifest.get("private"):
+        return {"version": manifest["version"], "versionFrom": "package.json"}
+    published = workspace_packages(root, manifest) if manifest else []
+    named = [p for p in published if str(p[1].get("name", "")).split("/")[-1] == os.path.basename(root)]
+    if len(published) == 1 or len(named) == 1:
+        path, data = (named or published)[0]
+        return {"version": data["version"], "versionFrom": path}
+    for name, sections in (
+        ("pyproject.toml", ["project", "tool.poetry"]),
+        ("Cargo.toml", ["package", "workspace.package"]),
+    ):
+        found = toml_version(os.path.join(root, name), sections)
+        if found:
+            return {"version": found, "versionFrom": name}
+    if manifest and isinstance(manifest.get("version"), str):
+        return {"version": manifest["version"], "versionFrom": "package.json (private)"}
+    code, out, _ = run(["git", "-C", root, "describe", "--tags", "--abbrev=0"], env=env, timeout=5)
+    if code == 0 and out.strip():
+        return {"version": out.strip(), "versionFrom": "Git tag"}
+    return {"version": None, "versionFrom": None}
+
+
+def continuity_cli(env):
+    """The installed `continuity` command and its version, read from its package without starting Node."""
+    path = shutil.which("continuity", path=env["PATH"])
+    if not path:
+        return None, None
+    folder = os.path.dirname(os.path.realpath(path))
+    for _ in range(4):
+        data = read_json(os.path.join(folder, "package.json"))
+        if isinstance(data, dict) and data.get("name") == "@ligence/continuity":
+            return path, data.get("version")
+        folder = os.path.dirname(folder)
+    return path, None
+
+
+def stamp(path):
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return [info.st_mtime_ns, info.st_size]
+
+
+def trim(run_doc):
+    """The run as the panel draws it: no reports or private worker detail, and only the latest log lines."""
+
+    def task(t):
+        attempts = t.get("attempts") or []
+        last = attempts[-1] if attempts else {}
+        return {
+            "id": t.get("id"),
+            "title": t.get("title"),
+            "status": t.get("status"),
+            "reason": t.get("reason"),
+            "commit": t.get("commit"),
+            "dependsOn": t.get("dependsOn") or [],
+            "attempts": len(attempts),
+            "started": last.get("started"),
+            "failure": last.get("failure"),
+        }
+
+    proof = run_doc.get("proof")
+    fields = ("id", "projectId", "branch", "head", "goal", "request", "status", "service", "capacity", "budget", "used")
+    return {
+        **{key: run_doc.get(key) for key in fields},
+        "queue": [{"id": q.get("id"), "text": q.get("text")} for q in run_doc.get("queue") or []],
+        "tasks": [task(t) for t in run_doc.get("tasks") or []],
+        "questions": [
+            {key: q.get(key) for key in ("id", "taskId", "text", "recommendation", "answer")}
+            for q in run_doc.get("questions") or []
+        ],
+        "logs": (run_doc.get("logs") or [])[-LOG_LINES:],
+        "proof": {
+            "passed": proof.get("passed"),
+            "failure": proof.get("failure"),
+            "checks": len(proof.get("checks") or []),
+        }
+        if isinstance(proof, dict)
+        else None,
+    }
+
+
+def ask_continuity(cli, root, env):
+    quiet = {key: value for key, value in env.items() if key not in SESSION_IDS}
+    code, out, err = run([cli, "status", "--json"], cwd=root, env=quiet, timeout=20)
+    line = next((line for line in out.splitlines() if line.startswith("{")), "")
+    try:
+        doc = json.loads(line)
+    except ValueError:
+        doc = None
+    if isinstance(doc, dict) and isinstance(doc.get("run"), dict):
+        return {"ok": True, "run": trim(doc["run"])}
+    message = doc.get("message") if isinstance(doc, dict) else None
+    return {"ok": False, "message": message or last_line(err or out) or f"continuity status exited with {code}."}
+
+
+def run_status(cli, root, env, fresh):
+    """`continuity status` for root, reusing an answer under STATUS_TTL seconds old while the run store is unchanged."""
+    data = os.path.abspath(os.path.expanduser(env.get("CONTINUITY_DATA_DIR") or "~/.continuity"))
+    store = os.path.join(data, "project-runs", "runs.sqlite")
+    key = {"root": root, "cli": cli, "store": [stamp(store), stamp(store + "-wal")]}
+    cache = os.path.join(
+        env.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+        "continuity-panel",
+        "status-" + hashlib.sha256(root.encode()).hexdigest()[:24] + ".json",
+    )
+    saved = read_json(cache)
+    now = time.time()
+    if not fresh and isinstance(saved, dict) and saved.get("key") == key and 0 <= now - saved.get("at", 0) < STATUS_TTL:
+        return saved["answer"]
+    answer = ask_continuity(cli, root, env)
+    try:
+        os.makedirs(os.path.dirname(cache), mode=0o700, exist_ok=True)
+        partial = f"{cache}.{os.getpid()}"
+        with open(partial, "w", encoding="utf-8") as handle:
+            json.dump({"key": key, "at": now, "answer": answer}, handle)
+        os.replace(partial, cache)
+    except OSError:
+        pass  # The cache only saves work; the answer stands without it.
+    return answer
+
+
+def snapshot(session, cwd, fresh):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("HERDR_")}
+    env["PATH"] = program_path()
+    result = {
+        "kind": KIND,
+        "format": FORMAT,
+        "host": socket.gethostname().split(".")[0],
+        "at": int(time.time() * 1000),
+        "state": "ok",
+        "message": None,
+        "focus": None,
+        "checkout": None,
+        "continuity": None,
+        "run": None,
+    }
+    if cwd is None:
+        followed, problem = focus(session, env)
+        if problem:
+            return {**result, "state": "no-focus", "message": problem}
+        result["focus"] = followed
+        cwd = followed["cwd"]
+    else:
+        result["focus"] = {"session": None, "workspace": None, "tab": None, "agent": None, "cwd": cwd, "herdr": None}
+    found, problem = checkout(cwd, env)
+    if problem:
+        return {**result, "state": "not-git", "message": problem}
+    result["checkout"] = found
+    cli, cli_version = continuity_cli(env)
+    if not cli:
+        return {**result, "state": "no-continuity", "message": "Continuity isn't installed here."}
+    result["continuity"] = {"version": cli_version}
+    answer = run_status(cli, found["root"], env, fresh)
+    if answer["ok"]:
+        return {**result, "run": answer["run"]}
+    message = answer["message"]
+    state = "no-project" if message.startswith("No local project") else "error"
+    state = "no-run" if message.startswith("No project run") else state
+    return {**result, "state": state, "message": message}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="continuity-panel", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--session", default="default", help="terminal Herdr session to follow (default: default)")
+    parser.add_argument("--cwd", help="read this folder instead of following terminal Herdr")
+    parser.add_argument("--fresh", action="store_true", help="ask Continuity again instead of reusing its last answer")
+    args = parser.parse_args(argv)
+    if not SESSION.match(args.session):
+        parser.error("--session takes letters, digits, '.', '_' and '-'")
+    try:
+        result = snapshot(args.session, args.cwd, args.fresh)
+    except Exception as error:  # The panel shows a failure instead of going blank.
+        result = {"kind": KIND, "format": FORMAT, "state": "error", "message": f"continuity-panel failed: {error}"}
+    sys.stdout.write(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,19 @@
+{
+  "id": "continuity",
+  "type": "column",
+  "children": [
+    {
+      "id": "continuity-panel",
+      "type": "block",
+      "content": {
+        "mod": "continuity"
+      }
+    }
+  ],
+  "size": {
+    "px": 320
+  },
+  "min": 260,
+  "max": 560,
+  "background": "chrome"
+}
