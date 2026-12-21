@@ -93,16 +93,39 @@ run `herdr-groups root orchestrator`, then
 `herdr-groups assign <worker> orchestrator` for each running worker (names:
 `herdr agent list`). `herdr-groups preview` shows the tree.
 
-## Add the Continuity panel to the Herdr app
+## Add the Continuity mod to the Herdr app
 
-The [Continuity panel](../herdr-app/README.md) is a column for the Herdr desktop
-app. Put its helper on the machine where Continuity runs, then run the
-installer on the computer with the app:
+The [Continuity mod](../herdr-app/continuity/RECIPE.md) is a panel for the Herdr
+desktop app. Tell an agent in the app:
 
-```sh
-install -m 755 herdr-app/continuity-panel ~/.local/bin/continuity-panel
-sh herdr-app/install.sh you@server
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity
 ```
+
+It runs `git` and `continuity status --json` on the machine of the focused
+pane. When that pane runs terminal Herdr, such as `herdr --remote <server>`, it
+follows terminal Herdr's focused tab instead. A server's projects show once the
+server is one of the app's machines: install herdr-core on the server, then add
+it in Settings › Machines.
+
+```bash
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+The panel docks on the right of the personal layouts you have when you add it,
+such as Coordinator. On a shipped layout, open it from the palette
+("Continuity").
+
+If you ran the earlier `herdr-app/install.sh`, ask for a replacement instead.
+The Continuity column it added to Coordinator then shows the new panel:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity. Replace my existing mods/continuity instead of renaming it, and delete ~/.local/bin/continuity-panel.
+```
+
+The old panel's helper can then go from each server too:
+`rm ~/.local/bin/continuity-panel`. The installer's backups stay in
+`~/.config/herdr-app-backups/`.
 
 ## Check the install
 

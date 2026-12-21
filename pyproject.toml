@@ -5,7 +5,7 @@ testpaths = ["tests"]
 line-length = 120
 target-version = "py311"
 # The Claude hooks are installed under these names, without an extension.
-extend-include = ["claude/hooks/herdr-tab", "claude/hooks/herdr-orchestrator", "herdr-app/continuity-panel"]
+extend-include = ["claude/hooks/herdr-tab", "claude/hooks/herdr-orchestrator"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

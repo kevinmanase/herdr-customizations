@@ -4,8 +4,7 @@
 state["fail"] maps the start of a command ("tab rename") to the error code it fails with, or "raw"
 for an error that isn't JSON; state["fail_once"] does the same for the next matching call only.
 `agent start` records whether the fleet queue's lock was free. With state["start_not_ready"] it starts the agent
-but answers agent_not_ready once, as Herdr does for a session still at a startup dialog. A leading `--session <name>`
-is recorded in state["session"]; `api snapshot` answers state["snapshot"].
+but answers agent_not_ready once, as Herdr does for a session still at a startup dialog.
 """
 
 import fcntl
@@ -18,9 +17,6 @@ with open(path) as handle:
     state = json.load(handle)
 args = sys.argv[1:]
 state.setdefault("calls", []).append(args)
-if args[:1] == ["--session"] and len(args) > 1:
-    state["session"] = args[1]
-    args = args[2:]
 
 
 def done(result=None, error=None):
@@ -105,8 +101,6 @@ match args:
         if state.pop("start_not_ready", False):
             done(error="agent_not_ready")
         done({"agent": state["agents"][name]})
-    case ["api", "snapshot"]:
-        done({"snapshot": state["snapshot"], "type": "session_snapshot"})
     case ["agent" | "notification", *_]:
         done({})
     case _:
