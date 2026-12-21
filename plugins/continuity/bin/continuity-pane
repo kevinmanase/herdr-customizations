@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs the Continuity panel (or its toggle) with Node from wherever it's installed: the PATH Herdr runs
+# plugins with can be the bare one.
+dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+for node in node "$HOME/.volta/bin/node" /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.local/bin/node" "$HOME"/.nvm/versions/node/*/bin/node; do
+  if command -v "$node" >/dev/null 2>&1; then exec "$node" "$dir/pane.mjs" "$@"; fi
+done
+echo "The Continuity panel needs Node.js 18 or newer on this machine." >&2
+if [ "$1" = panel ]; then
+  printf 'The Continuity panel needs Node.js 18 or newer on this machine.\nPress Enter to close.'
+  read -r _
+fi
+exit 127
