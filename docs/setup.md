@@ -108,6 +108,17 @@ herd (Settings › Your herd, with herdr-core installed there). The panel docks 
 the right of the personal layouts you have when you add it, such as
 Coordinator. On a shipped layout, open it from the palette ("Continuity").
 
+If you ran the earlier `herdr-app/install.sh`, ask for a replacement instead.
+The Continuity column it added to Coordinator then shows the new panel:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity. Replace my existing mods/continuity instead of renaming it, and delete ~/.local/bin/continuity-panel.
+```
+
+The old panel's helper can then go from each server too:
+`rm ~/.local/bin/continuity-panel`. The installer's backups stay in
+`~/.config/herdr-app-backups/`.
+
 ## Check the install
 
 After a setup or an update, run this from the checkout. No output means
