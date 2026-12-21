@@ -120,7 +120,7 @@ const SUBCOMMANDS = "report|resume|start|answer|status|queue|stop|pause|question
 /** The command a sentence tells you to run (`continuity report --check`, `git diff --stat a..b`), to copy. */
 export function commandIn(text) {
   const s = String(text ?? "");
-  const m = new RegExp(`\\bcontinuity (?:${SUBCOMMANDS})(?: --?[\\w-]+(?:[ =][\\w.+:-]+)?)*`).exec(s) ?? /\bgit diff --stat [\w.^~\/-]+/.exec(s);
+  const m = new RegExp(`\\bcontinuity (?:(?:project|work) [a-z]+|${SUBCOMMANDS})(?: --?[\\w-]+(?:[ =][\\w.+:-]+)?)*`).exec(s) ?? /\bgit diff --stat [\w.^~\/-]+/.exec(s);
   return m ? m[0].replace(/[.,;:]+$/, "") : null;
 }
 
@@ -133,6 +133,15 @@ export function readStatus(stdout) {
   if (data?.run && typeof data.run === "object") return { run: data.run };
   if (data && data.ok === false) return { none: String(data.message ?? "No Continuity project here.") };
   return null;
+}
+
+/** Continuity's "no run" sentence, without the part that names the command the panel offers to copy. */
+export function noRun(message) {
+  const text = String(message ?? "").trim();
+  const found = commandIn(text);
+  if (!found) return { text, command: null };
+  const rest = (text.match(/[^.!?]+[.!?]*/g) ?? [text]).filter((s) => !commandIn(s)).join("").trim();
+  return { text: rest, command: found === "continuity start" ? 'continuity start "<goal>"' : found };
 }
 
 /** The repository's name: the folder of its main checkout, also from a linked worktree or a bare repository. */
