@@ -93,16 +93,18 @@ run `herdr-groups root orchestrator`, then
 `herdr-groups assign <worker> orchestrator` for each running worker (names:
 `herdr agent list`). `herdr-groups preview` shows the tree.
 
-## Add the Continuity panel to the Herdr app
+## Add the Continuity mod to the Herdr app
 
-The [Continuity panel](../herdr-app/README.md) is a column for the Herdr desktop
-app. Put its helper on the machine where Continuity runs, then run the
-installer on the computer with the app:
+The [Continuity mod](../herdr-app/continuity/RECIPE.md) is a panel for the Herdr
+desktop app. Tell an agent in the app:
 
-```sh
-install -m 755 herdr-app/continuity-panel ~/.local/bin/continuity-panel
-sh herdr-app/install.sh you@server
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity
 ```
+
+It runs `git` and `continuity status --json` on the machine of the focused
+pane, so a server needs to be a machine in your herd (Settings › Your herd) for
+its projects to show.
 
 ## Check the install
 

@@ -11,9 +11,14 @@ The optional [orchestrator groups plugin](plugins/agent-groups/README.md) puts
 each named supervisor above its workers in the Agents sidebar, with indentation
 for workers and nested leads. It supports several top-level supervisors.
 
-The optional [Continuity panel](herdr-app/README.md) adds a column to the Herdr
-desktop app that shows the Continuity project in the focused tab: its version,
-its run and what each task is doing, including tabs on another machine.
+The optional [Continuity mod](herdr-app/continuity/RECIPE.md) adds a panel to the
+Herdr desktop app. It shows the repository in the focused pane, its version, and
+what its Continuity run is doing, on this computer or another machine in your
+herd. To add it, tell an agent in the Herdr app:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity
+```
 
 I mainly talk to one orchestrator. It coordinates the workers and brings
 decisions back to me. The crown makes supervisors easy to find in a busy
