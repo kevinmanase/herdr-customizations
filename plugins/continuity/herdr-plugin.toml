@@ -1,0 +1,26 @@
+# The Continuity panel: a pane on the right of the focused tab showing that tab's project, its version,
+# the release its Continuity run is delivering, and the run's tasks. It moves with you from tab to tab.
+# Open and close it with the toggle action, bound to a key in Herdr's config.toml (README.md).
+id = "kevin.continuity"
+name = "Continuity"
+version = "0.1.0"
+min_herdr_version = "0.9.1"
+description = "Your Continuity run beside your work: the focused tab's project, its version and release, and the run's tasks."
+platforms = ["linux", "macos"]
+
+[[panes]]
+id = "panel"
+title = "Continuity"
+placement = "split"
+command = ["/bin/sh", "-c", "exec /bin/sh \"$HERDR_PLUGIN_ROOT/bin/continuity-pane\" panel"]
+
+# After a restart, Herdr brings the panel's pane back as a shell; this puts the panel back in it.
+[[startup]]
+command = ["/bin/sh", "-c", "exec /bin/sh \"$HERDR_PLUGIN_ROOT/bin/continuity-pane\" restore"]
+
+[[actions]]
+id = "toggle"
+title = "Continuity panel"
+description = "Open the Continuity panel on the right of this tab, or close it."
+contexts = ["pane", "workspace"]
+command = ["/bin/sh", "-c", "exec /bin/sh \"$HERDR_PLUGIN_ROOT/bin/continuity-pane\" toggle"]

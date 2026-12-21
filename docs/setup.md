@@ -93,39 +93,34 @@ run `herdr-groups root orchestrator`, then
 `herdr-groups assign <worker> orchestrator` for each running worker (names:
 `herdr agent list`). `herdr-groups preview` shows the tree.
 
-## Add the Continuity mod to the Herdr app
+## Add the Continuity panel
 
-The [Continuity mod](../herdr-app/continuity/RECIPE.md) is a panel for the Herdr
-desktop app. Tell an agent in the app:
+The [Continuity panel](../plugins/continuity/README.md) is a pane on the right
+of the tab you're in, showing that tab's project and its Continuity run. Install
+it on each machine whose panes you want it beside, the machine running Herdr's
+server:
 
-```text
-Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity
+```sh
+herdr plugin install kevinmanase/herdr-customizations/plugins/continuity --yes
 ```
 
-It runs `git` and `continuity status --json` on the machine of the focused
-pane. When that pane runs terminal Herdr, such as `herdr --remote <server>`, it
-follows terminal Herdr's focused tab instead. A server's projects show once the
-server is one of the app's machines: install herdr-core on the server, then add
-it in Settings › Machines.
+Add its key to `~/.config/herdr/config.toml` on the same machine, then run
+`herdr server reload-config`:
 
-```bash
-curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```toml
+[[keys.command]]
+key = "prefix+shift+c"
+type = "plugin_action"
+command = "kevin.continuity.toggle"
+description = "Continuity panel"
 ```
 
-The panel docks on the right of the personal layouts you have when you add it,
-such as Coordinator. On a shipped layout, open it from the palette
-("Continuity").
+Over `herdr --remote <machine>`, the key works when you attach with
+`--remote-keybindings server`. The panel needs Node.js 18 or newer on the
+machine, and Continuity for runs.
 
-If you ran the earlier `herdr-app/install.sh`, ask for a replacement instead.
-The Continuity column it added to Coordinator then shows the new panel:
-
-```text
-Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity. Replace my existing mods/continuity instead of renaming it, and delete ~/.local/bin/continuity-panel.
-```
-
-The old panel's helper can then go from each server too:
-`rm ~/.local/bin/continuity-panel`. The installer's backups stay in
-`~/.config/herdr-app-backups/`.
+If you added the earlier Continuity mod for the Herdr desktop app, it can go:
+delete `~/.config/herdr-app/mods/continuity` and `~/.local/bin/continuity-panel`.
 
 ## Check the install
 
@@ -149,8 +144,9 @@ for pair in claude-hooks:.claude/settings.json codex-hooks:.codex/hooks.json; do
 done
 ```
 
-`herdr plugin list` should show `kevin.agent-groups` at the commit you pulled;
-if not, run its install again. That keeps the assignments.
+`herdr plugin list` should show `kevin.agent-groups` at the commit you pulled,
+and `kevin.continuity` if you added the panel; if not, run its install again.
+That keeps the assignments.
 
 ## Add the TypeSafe key
 
