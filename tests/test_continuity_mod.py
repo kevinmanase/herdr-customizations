@@ -91,3 +91,49 @@ def test_log_lines_drop_ids_and_shorten_commits(out):
     assert out["logRun"]["text"] == "Claiming Draw"
     assert out["ages"] == ["<1m", "5m", "3h", "2d", ""]
     assert out["tilde"] == ["~/dev/app", "~", "/srv/app"]
+
+
+def test_a_pane_running_terminal_herdr_is_followed_into_it(out):
+    assert out["herdrClients"] == [
+        {"remote": None, "session": "default"},
+        {"remote": "box", "session": "work"},
+        {"remote": "me@10.0.0.7:2222", "session": "default"},
+        {"remote": None, "session": "cty-1"},
+        {"remote": "box", "session": "default"},
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert out["focus"] == [
+        {"cwd": "/b/sub", "tab": "fix login", "space": "dev"},
+        {"cwd": None, "tab": None, "space": None},
+        None,
+    ]
+
+
+def test_a_remote_target_finds_its_machine_however_it_is_spelled(out):
+    assert out["ssh"] == ["me@203.0.113.7:22", "me@box.example:22", None]
+    # By target, by name, then by where ssh goes; never a short-lived machine.
+    assert out["machines"] == ["box", "box", "box", None, None]
+    assert out["sshTargets"] == ["box", "me@10.0.0.9"]
+
+
+def test_the_herdr_launcher_runs_herdr_without_the_panes_variables(out, tmp_path):
+    if any(Path(p, "herdr").exists() for p in ("/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin")):
+        pytest.skip("a herdr installed system-wide would answer instead of the stand-in")
+    bin_dir = tmp_path / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    fake = bin_dir / "herdr"
+    fake.write_text('#!/bin/sh\necho "args: $*"\nenv | grep "^HERDR_" || echo "no HERDR_ variables"\n')
+    fake.chmod(0o755)
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "HERDR_ENV": "1", "HERDR_SOCKET_PATH": "/x/herdr.sock"}
+    launcher = out["herdrLauncher"]
+    ran = subprocess.run(
+        ["sh", *launcher, "--session", "default", "api", "snapshot"], env=env, capture_output=True, text=True
+    )
+    assert ran.stdout.splitlines() == ["args: --session default api snapshot", "no HERDR_ variables"]
+    fake.unlink()
+    missing = subprocess.run(["sh", *launcher, "api", "snapshot"], env=env, capture_output=True, text=True)
+    assert (missing.returncode, missing.stderr.strip()) == (127, "herdr: not found")

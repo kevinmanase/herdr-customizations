@@ -103,10 +103,18 @@ Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/he
 ```
 
 It runs `git` and `continuity status --json` on the machine of the focused
-pane, so a server's projects show only when the server is a machine in your
-herd (Settings › Your herd, with herdr-core installed there). The panel docks on
-the right of the personal layouts you have when you add it, such as
-Coordinator. On a shipped layout, open it from the palette ("Continuity").
+pane. When that pane runs terminal Herdr, such as `herdr --remote <server>`, it
+follows terminal Herdr's focused tab instead. A server's projects show once the
+server is one of the app's machines: install herdr-core on the server, then add
+it in Settings › Machines.
+
+```bash
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+The panel docks on the right of the personal layouts you have when you add it,
+such as Coordinator. On a shipped layout, open it from the palette
+("Continuity").
 
 If you ran the earlier `herdr-app/install.sh`, ask for a replacement instead.
 The Continuity column it added to Coordinator then shows the new panel:

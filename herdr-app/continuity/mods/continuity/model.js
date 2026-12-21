@@ -9,6 +9,79 @@ export const CONTINUITY = [
   "continuity",
 ];
 
+// Runs terminal Herdr's `herdr` from where its installer puts it, without the HERDR_* variables a
+// terminal Herdr pane passes down (they point the command at that pane's session).
+export const HERDR = [
+  "-c",
+  'for v in $(env | grep -o "^HERDR_[A-Za-z0-9_]*"); do unset "$v"; done; ' +
+    'for c in herdr "$HOME/.local/bin/herdr" /opt/homebrew/bin/herdr /usr/local/bin/herdr; do ' +
+    'if command -v "$c" >/dev/null 2>&1; then exec "$c" "$@"; fi; done; echo "herdr: not found" >&2; exit 127',
+  "herdr",
+];
+
+const plain = (s) => typeof s === "string" && /^[^-\s]\S*$/.test(s);
+
+/**
+ * Terminal Herdr attached in a pane, read from the command line of the pane's foreground program:
+ * `herdr`, `herdr --session s`, `herdr session attach s` or `herdr --remote <ssh target> [--session s]`.
+ * `{ remote, session }`, or null for any other program and for herdr's own commands (`herdr tab list`).
+ */
+export function herdrClient(argv) {
+  if (!Array.isArray(argv) || !argv.length || String(argv[0]).split("/").pop() !== "herdr") return null;
+  const args = argv.slice(1).map(String);
+  let remote = null;
+  let session = "default";
+  for (let i = 0; i < args.length; i++) {
+    const [flag, inline] = args[i].startsWith("--") ? args[i].split(/=(.*)/s) : [args[i]];
+    const value = () => inline ?? args[++i];
+    if (flag === "--remote") remote = value();
+    else if (flag === "--session") session = value();
+    else if (flag === "--remote-keybindings") value();
+    else if (flag === "--handoff") continue;
+    else if (flag === "session" && args[i + 1] === "attach" && i + 2 < args.length) session = args[(i += 2)];
+    else return null;
+  }
+  return (remote === null || plain(remote)) && plain(session) ? { remote, session } : null;
+}
+
+/** Terminal Herdr's focused pane, from `herdr api snapshot`: its folder, tab and workspace. Null if unreadable. */
+export function herdrFocus(stdout) {
+  let snapshot = null;
+  try {
+    snapshot = JSON.parse(String(stdout ?? ""))?.result?.snapshot ?? null;
+  } catch {}
+  if (!snapshot || typeof snapshot !== "object") return null;
+  const pane = (snapshot.panes ?? []).find((p) => p?.pane_id === snapshot.focused_pane_id);
+  const tab = pane ? (snapshot.tabs ?? []).find((t) => t?.tab_id === pane.tab_id) : null;
+  const space = pane ? (snapshot.workspaces ?? []).find((w) => w?.workspace_id === pane.workspace_id) : null;
+  return { cwd: pane?.foreground_cwd || pane?.cwd || null, tab: tab?.label ?? null, space: space?.label ?? null };
+}
+
+/** Where ssh goes for a target, from `ssh -G <target>` (which connects nowhere): "user@host:port", or null. */
+export function sshKey(text) {
+  const conf = {};
+  for (const line of String(text ?? "").split("\n")) {
+    const [key, ...value] = line.trim().split(/\s+/);
+    if (key && value.length && !(key.toLowerCase() in conf)) conf[key.toLowerCase()] = value.join(" ");
+  }
+  return conf.hostname ? `${conf.user ?? ""}@${conf.hostname.toLowerCase()}:${conf.port ?? "22"}` : null;
+}
+
+/**
+ * The machine, from `hc machine ls --json`, that a `herdr --remote` target is: the one reached with that
+ * target or called by that name, else, with `reached` (target -> sshKey), the one ssh reaches the same way.
+ */
+export function machineFor(target, machines, reached = {}) {
+  const herd = (Array.isArray(machines) ? machines : []).filter((m) => m?.name && !m.temporary);
+  const found = herd.find((m) => m.target === target) ?? herd.find((m) => m.name === target);
+  if (found) return found.name;
+  const key = reached[target];
+  return (key && herd.find((m) => reached[m.target] === key)?.name) || null;
+}
+
+/** Targets worth asking `ssh -G` about: the ones that look like ssh targets, not commands or options. */
+export const sshTargets = (targets) => [...new Set(targets)].filter(plain);
+
 // Run statuses as Continuity reports them. A tone is a theme color name: working, blocked (Herdr's
 // "needs you"), done, idle. `spin`: something is moving.
 const RUN = {

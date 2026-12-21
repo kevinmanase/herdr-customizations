@@ -1,15 +1,20 @@
 // Continuity, beside your agents: the repository in the focused pane, its version, and what its
 // Continuity run is doing. It follows focus the way Herdr's Changes panel does, on whichever machine
-// the pane lives: git and `continuity status --json` run there through herdr-core.
+// the pane lives: git and `continuity status --json` run there through herdr-core. A pane that shows
+// terminal Herdr is followed into it: the panel reads the folder of terminal Herdr's focused tab.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, theme, settings, checking, layout, props, window as appWindow } from "herdr";
 import {
-  CONTINUITY, age, commandIn, logLine, moving, noRun, openQuestions, pickVersion, progress, readStatus, repoName, runLook,
-  short, taskGroups, tilde, versionLabel,
+  spaces, panes, focused, terminals, exec, hc, run as perform, readTextFile, theme, settings, checking, layout, props,
+  window as appWindow,
+} from "herdr";
+import {
+  CONTINUITY, HERDR, age, commandIn, herdrClient, herdrFocus, logLine, machineFor, moving, noRun, openQuestions, pickVersion,
+  progress, readStatus, repoName, runLook, short, sshKey, sshTargets, taskGroups, tilde, versionLabel,
 } from "./model.js";
 
 const MOD = "continuity";
+const FOLLOW = 2000; // terminal Herdr's focus, while a pane shows it
 const SOON = 3000; // a run that can change on its own
 const LATER = 15000; // a settled run, or nothing to show
 const SLOW = 60000; // the checkout's version and Continuity's own
@@ -22,14 +27,19 @@ const SECTIONS = [
   ["done", "Done"],
 ];
 
-// Where the focused pane is: its live folder and its machine (null: this computer), as Changes finds it.
+// Where the focused pane is: its live folder and its machine (null: this computer), as Changes finds
+// it, and terminal Herdr when that's the program running in it.
 function location() {
   const space = spaces().find((s) => s.active);
   const f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : (space?.machine ?? null);
-  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on };
+  const address = f?.shown || f?.terminal;
+  const terminal = address ? terminals().find((x) => x.address === address) : null;
+  return { cwd: pane?.cwd || f?.cwd || space?.folder || null, on, herdr: herdrClient(terminal?.foreground?.argv) };
 }
+
+const lastLine = (text) => String(text ?? "").trim().split("\n").pop().trim();
 
 // Is a block showing this mod, with nothing on the way to it hidden? An unknown layout counts as shown.
 function shown(tree) {
@@ -85,15 +95,88 @@ export default class Continuity extends View {
     this.folded = new Set(load("folded", ["done"]));
     this.cli = new Map(); // machine -> { version, at }
     this.context = null; // the folder being shown: { key, on, cwd, checkout, status, error, at, due, busy }
+    this.tracked = null; // terminal Herdr in the focused pane: { key, from, client, on, cwd, tab, problem, read, due, busy }
+    this.herd = null; // the machines added here, from `hc machine ls`: { list, reached, at }
     this.copied = null;
     if (checking()) return;
     cx.timer.every(1000, (cx) => this.tick(cx));
   }
 
   tick(cx) {
+    if (appWindow()?.visible === false || !shown(layout())) return;
+    const h = this.tracked;
+    if (h && !h.busy && Date.now() >= h.due) this.track(h, cx);
     const c = this.context;
-    if (!c || c.busy || Date.now() < c.due || appWindow()?.visible === false || !shown(layout())) return;
-    this.read(c, cx);
+    if (c?.cwd && !c.busy && Date.now() >= c.due) this.read(c, cx);
+  }
+
+  // The folder to show: the focused pane's, or, when the pane shows terminal Herdr, that of terminal
+  // Herdr's focused pane, on the machine it runs on.
+  follow(here, cx) {
+    if (!here.herdr) {
+      this.tracked = null;
+      return here;
+    }
+    const key = JSON.stringify([here.on, here.herdr]);
+    if (this.tracked?.key !== key) {
+      this.tracked = { key, from: here.on, client: here.herdr, on: null, cwd: null, tab: null, problem: null, read: false, due: 0, busy: false };
+      if (!checking()) this.track(this.tracked, cx);
+    }
+    const h = this.tracked;
+    return { on: h.on, cwd: h.cwd, herdr: h };
+  }
+
+  // Asks terminal Herdr which pane has focus, on its machine through herdr-core, every FOLLOW.
+  track(h, cx) {
+    h.busy = true;
+    const look = () => JSON.stringify([h.on, h.cwd, h.tab, h.problem]);
+    const before = look();
+    cx.spawn(async (cx) => {
+      try {
+        const on = h.client.remote ? await this.machine(h.client.remote) : h.from;
+        if (on === undefined) {
+          h.problem = { kind: "machine", target: h.client.remote };
+          return;
+        }
+        h.on = on;
+        const r = await exec("sh", [...HERDR, "--session", h.client.session, "api", "snapshot"], { on, timeout: 10000 });
+        const focus = r.code === 0 ? herdrFocus(r.stdout) : null;
+        if (!focus) {
+          h.problem = { kind: r.code === 127 ? "missing" : "herdr", message: lastLine(r.stderr || r.stdout) || `exit ${r.code}` };
+          return;
+        }
+        Object.assign(h, { cwd: focus.cwd, tab: focus.tab, problem: null });
+      } catch (error) {
+        h.problem = { kind: "reach", message: String(error?.message ?? error) };
+      } finally {
+        h.busy = false;
+        h.read = true;
+        h.due = Date.now() + (h.problem ? LATER : FOLLOW);
+        if (this.tracked === h && look() !== before) cx.notify();
+      }
+    });
+  }
+
+  // The machine a `herdr --remote` target reaches, among the machines added here; undefined if none is.
+  async machine(target) {
+    if (!this.herd || Date.now() - this.herd.at > LATER) {
+      const r = await hc(["machine", "ls", "--json"]).catch(() => null);
+      let list = [];
+      try {
+        list = JSON.parse(r?.stdout ?? "")?.machines ?? [];
+      } catch {}
+      this.herd = { list, reached: this.herd?.reached ?? {}, at: Date.now() };
+    }
+    const { list, reached } = this.herd;
+    const named = machineFor(target, list, reached);
+    if (named) return named;
+    // Spelled another way (an ssh alias, user@address)? Ask ssh where each target goes; it connects nowhere.
+    const ask = sshTargets([target, ...list.map((m) => m.target)]).filter((x) => !(x in reached));
+    await Promise.all(ask.map(async (x) => {
+      const r = await exec("ssh", ["-G", x], { timeout: 5000 }).catch(() => null);
+      reached[x] = r?.code === 0 ? sshKey(r.stdout) : null;
+    }));
+    return machineFor(target, list, reached) ?? undefined;
   }
 
   visit(here, key, cx) {
@@ -194,7 +277,7 @@ export default class Continuity extends View {
   }
 
   render(cx) {
-    const here = location();
+    const here = this.follow(location(), cx);
     const key = JSON.stringify([here.on, here.cwd]);
     if (!checking() && key !== this.context?.key) this.visit(here, key, cx);
     const t = theme();
@@ -209,7 +292,7 @@ export default class Continuity extends View {
       .text_size(13)
       .text_color(t.foreground)
       .when(!bare, (el) => el.bg(t.chrome))
-      .child(this.header(t, mono, c))
+      .child(this.header(t, mono, c, here))
       .child(
         v_flex()
           .id("continuity-body")
@@ -225,7 +308,7 @@ export default class Continuity extends View {
   }
 
   // The repository and its version, where the tab bar's row is.
-  header(t, mono, c) {
+  header(t, mono, c, here) {
     const checkout = c?.checkout;
     const version = checkout?.version;
     const name = checkout?.name ?? (c?.cwd ? tilde(c.cwd).split("/").pop() || "~" : "Continuity");
@@ -268,7 +351,7 @@ export default class Continuity extends View {
             .items_center()
             .text_size(11.5)
             .text_color(t.dim)
-            .tooltip(`${tilde(checkout.root)}${c.on ? ` on ${c.on}` : ""}`)
+            .tooltip(`${tilde(checkout.root)}${c.on ? ` on ${c.on}` : ""}${here.herdr?.tab ? `\nTerminal Herdr tab: ${here.herdr.tab}` : ""}`)
             .child(
               div()
                 .min_w(0)
@@ -282,6 +365,21 @@ export default class Continuity extends View {
   }
 
   body(t, mono, c, here) {
+    const h = here.herdr;
+    if (h && !here.cwd) {
+      const where = h.on ?? "this computer";
+      if (h.problem?.kind === "machine") {
+        return this.note(
+          t, mono, `Terminal Herdr on ${h.problem.target}`,
+          `Add ${h.problem.target} to your machines, with herdr-core there, and this panel follows the tab you're on.`,
+          "Settings › Machines", () => perform("app.settings", { section: "machines" }),
+        );
+      }
+      if (h.problem?.kind === "missing") return this.note(t, mono, `Terminal Herdr isn't on ${where}`, h.problem.message);
+      if (h.problem) return this.note(t, mono, `Couldn't ask terminal Herdr on ${where}`, h.problem.message);
+      if (!h.read) return this.note(t, mono, "Reading terminal Herdr…", null);
+      return this.note(t, mono, "Nothing to follow", "Focus a tab in terminal Herdr.");
+    }
     if (!here.cwd) return this.note(t, mono, "Nothing to follow", "Focus a terminal in a repository.");
     if (!c?.checkout && !c?.error) return this.note(t, mono, "Reading…", null);
     if (c.error) return this.note(t, mono, c.on ? `Can't reach ${c.on}` : "Couldn't read this folder", c.error);
@@ -300,21 +398,21 @@ export default class Continuity extends View {
     return this.run(t, mono, status.run);
   }
 
-  note(t, mono, title, message, command = null, url = null) {
+  note(t, mono, title, message, command = null, act = null) {
     return v_flex()
       .px(8)
       .pt(10)
       .gap(6)
       .child(div().text_size(13).font_medium().child(title))
       .when(Boolean(message), (el) => el.child(div().text_size(12).text_color(t.muted).child(message)))
-      .when(Boolean(command), (el) => el.child(this.command(t, mono, command, url)));
+      .when(Boolean(command), (el) => el.child(this.command(t, mono, command, act)));
   }
 
-  // A command to copy, or with a url a page to open: click it.
-  command(t, mono, text, url = null) {
-    const copied = !url && this.copied === text;
+  // A command to copy, or with `act` (a page's URL, or what to do) a row to click.
+  command(t, mono, text, act = null) {
+    const copied = !act && this.copied === text;
     return h_flex()
-      .id(`${url ? "open" : "copy"}-${text}`)
+      .id(`${act ? "open" : "copy"}-${text}`)
       .h(28)
       .px(9)
       .gap(8)
@@ -325,10 +423,10 @@ export default class Continuity extends View {
       .border_color(t.border)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .tooltip(url ?? (copied ? "Copied" : "Copy"))
-      .on_click((_e, cx) => (url ? cx.open_url(url) : this.copy(text, cx)))
-      .child(div().flex_1().min_w(0).truncate().when(!url, (s) => s.font_family(mono)).text_size(url ? 12 : 11.5).text_color(t.foreground).child(text))
-      .child(div().flex_none().text_size(11).text_color(copied ? t.done : t.dim).child(url ? "Open" : copied ? "Copied" : "Copy"));
+      .tooltip(typeof act === "string" ? act : act ? `Open ${text}` : copied ? "Copied" : "Copy")
+      .on_click((_e, cx) => (typeof act === "string" ? cx.open_url(act) : act ? act(cx) : this.copy(text, cx)))
+      .child(div().flex_1().min_w(0).truncate().when(!act, (s) => s.font_family(mono)).text_size(act ? 12 : 11.5).text_color(t.foreground).child(text))
+      .child(div().flex_none().text_size(11).text_color(copied ? t.done : t.dim).child(act ? "Open" : copied ? "Copied" : "Copy"));
   }
 
   run(t, mono, run) {

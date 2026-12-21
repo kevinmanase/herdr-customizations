@@ -10,3 +10,7 @@ __pycache__/
 *.sock
 .coverage
 coverage.xml
+
+# Written beside a mod by `herdr-app check`, for editors: Herdr's, not ours.
+herdr-app/**/gpui-kit.d.ts
+herdr-app/**/jsconfig.json

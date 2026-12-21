@@ -15,6 +15,17 @@ const questions = [{ id: "q", taskId: "f", text: "Which?", recommendation: "This
 const groups = m.taskGroups(run({ tasks, questions }));
 const ids = Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.map((t) => t.id)]));
 const pkg = (o) => JSON.stringify(o);
+const snapshot = {
+  focused_pane_id: "p2",
+  panes: [
+    { pane_id: "p1", tab_id: "t1", workspace_id: "w", cwd: "/a" },
+    { pane_id: "p2", tab_id: "t2", workspace_id: "w", cwd: "/b", foreground_cwd: "/b/sub" },
+  ],
+  tabs: [{ tab_id: "t1", label: "one" }, { tab_id: "t2", label: "fix login" }],
+  workspaces: [{ workspace_id: "w", label: "dev" }],
+};
+const herd = [{ name: "box", target: "hetzner" }, { name: "pi", target: "me@10.0.0.9" }, { name: "tmp", target: "tmp", temporary: true }];
+const reached = { "me@203.0.113.7": "me@203.0.113.7:22", hetzner: "me@203.0.113.7:22", "me@10.0.0.9": "me@10.0.0.9:22" };
 
 console.log(JSON.stringify({
   look: {
@@ -65,4 +76,31 @@ console.log(JSON.stringify({
   logRun: m.logLine("2026-12-20T06:38:18.771Z Claiming Draw · f37e69c4-dbfd-4919-ab72-59f19daeee20"),
   ages: [m.age(10e3), m.age(5 * 60e3), m.age(3 * 3600e3), m.age(50 * 3600e3), m.age(-1)],
   tilde: [m.tilde("/home/me/dev/app"), m.tilde("/Users/k"), m.tilde("/srv/app")],
+  herdrLauncher: m.HERDR,
+  herdrClients: [
+    m.herdrClient(["herdr"]),
+    m.herdrClient(["/home/me/.local/bin/herdr", "--remote", "box", "--session", "work"]),
+    m.herdrClient(["herdr", "--remote=me@10.0.0.7:2222"]),
+    m.herdrClient(["herdr", "session", "attach", "cty-1"]),
+    m.herdrClient(["herdr", "--remote-keybindings", "server", "--handoff", "--remote", "box"]),
+    m.herdrClient(["herdr", "tab", "list"]),
+    m.herdrClient(["herdr", "--session", "x", "server"]),
+    m.herdrClient(["herdr", "--remote", "-oProxyCommand=x"]),
+    m.herdrClient(["zsh"]),
+    m.herdrClient(null),
+  ],
+  focus: [
+    m.herdrFocus(JSON.stringify({ result: { snapshot } })),
+    m.herdrFocus(JSON.stringify({ result: { snapshot: { ...snapshot, focused_pane_id: null } } })),
+    m.herdrFocus("Error: no server"),
+  ],
+  ssh: [m.sshKey("user me\nhostname 203.0.113.7\nport 22\nidentityfile ~/.ssh/id\n"), m.sshKey("Hostname Box.Example\nUser me\n"), m.sshKey("")],
+  machines: [
+    m.machineFor("hetzner", herd),
+    m.machineFor("box", herd),
+    m.machineFor("me@203.0.113.7", herd, reached),
+    m.machineFor("tmp", herd),
+    m.machineFor("other", herd, { other: null }),
+  ],
+  sshTargets: m.sshTargets(["box", "box", "fly ssh console -a x", "-oProxyCommand=x", "me@10.0.0.9"]),
 }));

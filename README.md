@@ -13,8 +13,9 @@ for workers and nested leads. It supports several top-level supervisors.
 
 The optional [Continuity mod](herdr-app/continuity/RECIPE.md) adds a panel to the
 Herdr desktop app. It shows the repository in the focused pane, its version, and
-what its Continuity run is doing, on this computer or another machine in your
-herd. To add it, tell an agent in the Herdr app:
+what its Continuity run is doing, on this computer or another machine you've
+added. In a pane running terminal Herdr, it follows the tab you're on there. To
+add it, tell an agent in the Herdr app:
 
 ```text
 Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/herdr-customizations/tree/main/herdr-app/continuity
