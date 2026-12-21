@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, theme, settings, checking, layout, props, window as appWindow } from "herdr";
 import {
-  CONTINUITY, age, commandIn, logLine, moving, openQuestions, pickVersion, progress, readStatus, repoName, runLook,
+  CONTINUITY, age, commandIn, logLine, moving, noRun, openQuestions, pickVersion, progress, readStatus, repoName, runLook,
   short, taskGroups, tilde, versionLabel,
 } from "./model.js";
 
@@ -14,6 +14,7 @@ const SOON = 3000; // a run that can change on its own
 const LATER = 15000; // a settled run, or nothing to show
 const SLOW = 60000; // the checkout's version and Continuity's own
 const STALE = 30000; // older than this, the footer says when it was read
+const RELEASES = "https://github.com/kevinmanase/continuity-releases/releases/latest";
 const SECTIONS = [
   ["flight", "In flight"],
   ["blocked", "Blocked"],
@@ -216,7 +217,7 @@ export default class Continuity extends View {
           .min_h(0)
           .overflow_y_scrollbar()
           .track_scroll(this.scroll)
-          .px(6)
+          .px(8)
           .pb(12)
           .child(this.body(t, mono, c, here)),
       )
@@ -230,17 +231,16 @@ export default class Continuity extends View {
     const name = checkout?.name ?? (c?.cwd ? tilde(c.cwd).split("/").pop() || "~" : "Continuity");
     return v_flex()
       .flex_none()
-      .px(14)
-      .pt(12)
+      .px(16)
+      .pt(11)
       .pb(10)
-      .gap(3)
+      .gap(2)
       .child(
         h_flex()
           .h(22)
           .gap(8)
           .items_center()
-          .child(svg("mods/continuity/mark.svg").size(14).flex_none().text_color(t.accent))
-          .child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().child(name))
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().child(name))
           .when(Boolean(version), (el) =>
             el.child(
               div()
@@ -264,7 +264,6 @@ export default class Continuity extends View {
         el.child(
           h_flex()
             .id("continuity-where")
-            .pl(22)
             .gap(6)
             .items_center()
             .text_size(11.5)
@@ -291,28 +290,31 @@ export default class Continuity extends View {
     if (!status) return this.note(t, mono, "Reading Continuity…", null);
     const where = c.on ?? "this computer";
     if (status.problem === "missing") {
-      return this.note(t, mono, `Continuity isn't on ${where}`, "Install it to see runs here.", "npm install -g @ligence/continuity");
+      return this.note(t, mono, `Continuity isn't on ${where}`, "Install the latest release, then run continuity doctor.", "Continuity releases", RELEASES);
     }
     if (status.problem) return this.note(t, mono, "Couldn't read Continuity", status.problem);
-    if (status.none) return this.note(t, mono, "No Continuity run here", status.none, commandIn(status.none) ? 'continuity start "<goal>"' : null);
+    if (status.none) {
+      const none = noRun(status.none);
+      return this.note(t, mono, "No Continuity run here", none.text, none.command);
+    }
     return this.run(t, mono, status.run);
   }
 
-  note(t, mono, title, message, command = null) {
+  note(t, mono, title, message, command = null, url = null) {
     return v_flex()
       .px(8)
       .pt(10)
       .gap(6)
       .child(div().text_size(13).font_medium().child(title))
       .when(Boolean(message), (el) => el.child(div().text_size(12).text_color(t.muted).child(message)))
-      .when(Boolean(command), (el) => el.child(this.command(t, mono, command)));
+      .when(Boolean(command), (el) => el.child(this.command(t, mono, command, url)));
   }
 
-  // A command to copy: click it.
-  command(t, mono, text) {
-    const copied = this.copied === text;
+  // A command to copy, or with a url a page to open: click it.
+  command(t, mono, text, url = null) {
+    const copied = !url && this.copied === text;
     return h_flex()
-      .id(`copy-${text}`)
+      .id(`${url ? "open" : "copy"}-${text}`)
       .h(28)
       .px(9)
       .gap(8)
@@ -323,10 +325,10 @@ export default class Continuity extends View {
       .border_color(t.border)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .tooltip(copied ? "Copied" : "Copy")
-      .on_click((_e, cx) => this.copy(text, cx))
-      .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.foreground).child(text))
-      .child(div().flex_none().text_size(11).text_color(copied ? t.done : t.dim).child(copied ? "Copied" : "Copy"));
+      .tooltip(url ?? (copied ? "Copied" : "Copy"))
+      .on_click((_e, cx) => (url ? cx.open_url(url) : this.copy(text, cx)))
+      .child(div().flex_1().min_w(0).truncate().when(!url, (s) => s.font_family(mono)).text_size(url ? 12 : 11.5).text_color(t.foreground).child(text))
+      .child(div().flex_none().text_size(11).text_color(copied ? t.done : t.dim).child(url ? "Open" : copied ? "Copied" : "Copy"));
   }
 
   run(t, mono, run) {
@@ -342,7 +344,6 @@ export default class Continuity extends View {
       .gap(2)
       .child(
         v_flex()
-          .mx(2)
           .mb(6)
           .p(12)
           .gap(9)
@@ -424,13 +425,12 @@ export default class Continuity extends View {
       .child(this.heading(t, "asked", "Needs you", questions.length, "blocked", false))
       .children(questions.map((q) =>
         v_flex()
-          .mx(2)
           .p(10)
           .gap(6)
           .rounded(9)
-          .bg(`${t.blocked}14`)
+          .bg(`${t.blocked}12`)
           .border_1()
-          .border_color(`${t.blocked}40`)
+          .border_color(`${t.blocked}2e`)
           .when(Boolean(tasks.get(q.taskId)?.title), (el) => el.child(div().text_size(11).text_color(t.dim).truncate().child(tasks.get(q.taskId).title)))
           .child(div().text_size(12.5).line_height(1.4).child(String(q.text ?? "")))
           .when(Boolean(q.recommendation), (el) => el.child(div().text_size(11.5).line_height(1.4).text_color(t.muted).child(`Recommended: ${q.recommendation}`)))
@@ -509,9 +509,10 @@ export default class Continuity extends View {
           .px(8)
           .py(6)
           .gap(7)
+          .items_start()
           .rounded(7)
           .hover((s) => s.bg(t.hover))
-          .child(mark(t, "idle", false))
+          .child(div().mt(5).child(mark(t, "idle", false)))
           .child(div().flex_1().min_w(0).text_size(12.5).line_height(1.35).text_color(t.muted).child(String(item?.text ?? item ?? ""))),
       )));
   }
@@ -525,7 +526,8 @@ export default class Continuity extends View {
         const when = at ? new Date(at) : null;
         return h_flex()
           .gap(8)
-          .child(div().w(34).flex_none().font_family(mono).text_size(11).text_color(t.dim)
+          .items_start()
+          .child(div().w(34).flex_none().font_family(mono).text_size(11).line_height(1.47).text_color(t.dim)
             .child(when ? `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}` : ""))
           .child(div().flex_1().min_w(0).text_size(12).line_height(1.35).text_color(t.muted).child(text));
       }))));
@@ -535,9 +537,9 @@ export default class Continuity extends View {
     const cli = this.cli.get(c?.on ?? "")?.version;
     const stale = c?.at && Date.now() - c.at > STALE ? `read ${age(Date.now() - c.at)} ago` : null;
     return h_flex()
-      .h(30)
+      .h(28)
       .flex_none()
-      .px(14)
+      .px(16)
       .gap(6)
       .items_center()
       .border_t(1)

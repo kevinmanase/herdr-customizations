@@ -50,6 +50,7 @@ def test_the_next_command_is_found_in_continuitys_sentence(out):
         "git diff --stat 6d0e920..392e26b",
         "continuity resume --budget 21",
         None,
+        "continuity work list --json",
     ]
 
 
@@ -58,6 +59,13 @@ def test_status_output_is_a_run_or_continuitys_reason(out):
     assert run == {"run": {"id": "r", "status": "running"}}
     assert none == {"none": "No local project. Run continuity start with a goal."}
     assert garbage is None
+
+
+def test_the_no_run_note_offers_the_command_once(out):
+    start, setup, plain = out["noRun"]
+    assert start == {"text": "No goal in this checkout yet.", "command": 'continuity start "<goal>"'}
+    assert setup == {"text": "", "command": "continuity project setup"}
+    assert plain == {"text": "Not a Git checkout.", "command": None}
 
 
 def test_the_version_comes_from_the_published_package(out):

@@ -103,8 +103,10 @@ Read ~/.config/herdr-app/AGENTS.md, then add this mod: github.com/kevinmanase/he
 ```
 
 It runs `git` and `continuity status --json` on the machine of the focused
-pane, so a server needs to be a machine in your herd (Settings › Your herd) for
-its projects to show.
+pane, so a server's projects show only when the server is a machine in your
+herd (Settings › Your herd, with herdr-core installed there). The panel docks on
+the right of the personal layouts you have when you add it, such as
+Coordinator. On a shipped layout, open it from the palette ("Continuity").
 
 ## Check the install
 

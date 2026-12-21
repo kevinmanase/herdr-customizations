@@ -38,11 +38,17 @@ console.log(JSON.stringify({
     m.commandIn("Review the changes against the goal with git diff --stat 6d0e920..392e26b"),
     m.commandIn("Raise the limit with continuity resume --budget 21."),
     m.commandIn("Nothing to run."),
+    m.commandIn("See the claims with continuity work list --json."),
   ],
   status: [
     m.readStatus('{"run":{"id":"r","status":"running"}}\n'),
     m.readStatus('{"ok":false,"message":"No local project. Run continuity start with a goal."}'),
     m.readStatus("Error: boom"),
+  ],
+  noRun: [
+    m.noRun('No goal in this checkout yet. Run continuity start "your goal".'),
+    m.noRun("Run continuity project setup first."),
+    m.noRun("Not a Git checkout."),
   ],
   versions: [
     m.pickVersion({ "package.json": pkg({ name: "app", version: "1.4.0" }) }, "app"),
@@ -58,5 +64,5 @@ console.log(JSON.stringify({
   log: m.logLine("2026-12-20T06:40:58.421Z Integrated Fix it · 6d0e920d5965ba618d1f8cf74de3eb6bcffaab40 · 3 combined checks passed"),
   logRun: m.logLine("2026-12-20T06:38:18.771Z Claiming Draw · f37e69c4-dbfd-4919-ab72-59f19daeee20"),
   ages: [m.age(10e3), m.age(5 * 60e3), m.age(3 * 3600e3), m.age(50 * 3600e3), m.age(-1)],
-  tilde: [m.tilde("/home/kev/dev/app"), m.tilde("/Users/k"), m.tilde("/srv/app")],
+  tilde: [m.tilde("/home/me/dev/app"), m.tilde("/Users/k"), m.tilde("/srv/app")],
 }));
